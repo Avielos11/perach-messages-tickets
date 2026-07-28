@@ -15,8 +15,13 @@ numbering, seed counts, RLS, and the guarded insert all pass. Report views
 (`0004_report_views.sql`, ten `v_report_*` views) applied and smoke-tested.
 Connection uses the **IPv4 Session pooler** (`aws-0-ap-southeast-2.pooler.supabase.com:5432`,
 user `postgres.<ref>`) — the direct `db.<ref>` host is IPv6-only and unreachable here.
+Migrations now run through `0007`. `0007` changed **priority to 3 levels**
+(3 = highest, 1 = lowest, default 1; previously 1–5 with 1 = urgent) — the
+constraint, default, and `create_ticket_from_draft` escalation (now `priority = 3`)
+were updated together, and docs/base44/n8n were brought in line.
+
 pgTAP test suite added under `supabase/tests/` (run `./scripts/run-pgtap.sh`) —
-24 assertions, all green.
+36 assertions, all green.
 
 Two production-blocking bugs found & fixed en route (both in `audit_row()`,
 `0002`): (1) needed a `::sender_type` cast — was blocking *all* inserts on

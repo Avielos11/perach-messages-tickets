@@ -56,6 +56,6 @@ Bind each card to a `v_report_*` view (see `data-model.md`). Suggested layout:
 - **Status colors (suggested):** open=grey, assigned=blue, in_progress=indigo,
   waiting_for_information=amber, completed=green, closed=slate, cancelled=zinc,
   overdue=red.
-- **Priority colors:** 1=red, 2=orange, 3=yellow, 4=sky, 5=grey.
+- **Priority colors** (3 levels, 3 = highest): 3=red, 2=orange, 1=grey.
 - **Empty/again:** all lists are RLS-filtered, so "no rows" can simply mean the
   user's scope is empty — not an error.

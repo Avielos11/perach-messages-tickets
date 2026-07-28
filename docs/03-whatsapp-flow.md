@@ -14,7 +14,7 @@ buttons) so families tap instead of type — critical for accessibility.
 | `choose_service` | Interactive **list** of that dept's services | list row id | `service_key` | `identify_resident` |
 | `identify_resident` | "Which resident?" (list of residents linked to this phone, or free text) | row id / text | `resident_id` or `resident_name_raw` | `relationship` |
 | `relationship` | Buttons: Parent / Sibling / Guardian / Other | button / text | `relationship` | `priority` |
-| `priority` | Interactive list 1–5 (1 = urgent … 5 = routine) | row id | `priority` | `description` |
+| `priority` | Interactive list of 3 (3 = highest … 1 = lowest) | row id | `priority` | `description` |
 | `description` | "Describe the request in a few words" | free text | `description` | `attachment` |
 | `attachment` | "Attach a photo/document, or tap Skip" | media / `skip` | `attachment_media_id` | `ai_process` |
 | `ai_process` | (no user msg) run AI, then show summary | — | `ai_*` | `confirm_summary` |
@@ -39,7 +39,8 @@ buttons) so families tap instead of type — critical for accessibility.
 
 **Choose service** — rows generated from `services` for the chosen department.
 
-**Priority** (list): `1 – דחוף`, `2 – גבוה`, `3 – רגיל`, `4 – נמוך`, `5 – שגרתי`.
+**Priority** (list, 3 levels, highest first): `3 – גבוה`, `2 – בינוני`, `1 – נמוך`
+(`3` = highest urgency, `1` = lowest; default `1`). Priority `3` escalates to a manager.
 
 **Confirmation card** (rendered from AI + draft):
 ```

@@ -19,7 +19,7 @@ export interface Ticket {
   id: string;
   ticket_number: string | null;          // KP-YYYY-NNNNNN, DB-generated
   status: TicketStatus;
-  priority: number;                      // 1..5
+  priority: number;                      // 1..3 (3 = highest urgency, 1 = lowest; default 1)
   channel: TicketChannel;
   resident_id: string | null;
   resident_name_raw: string | null;

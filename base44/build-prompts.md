@@ -22,7 +22,7 @@ in app state. Show the user's name and role in the top bar with a sign-out butto
 Build a "Tickets" page: a paginated, sortable table bound to the `tickets` table,
 default sort created_at descending, RTL Hebrew. Columns: ticket_number, resident
 (resident_name_raw or joined residents.full_name), department (departments.name_he),
-service (services.name_he), priority as a colored chip (1 red…5 grey), status as a
+service (services.name_he), priority as a colored chip (3 levels, 3=red highest…1=grey lowest), status as a
 colored chip, assignee (profiles.full_name), an SLA countdown computed from
 sla_due_at (show red "באיחור" when overdue), and created_at.
 Add filters: status, department, priority, assignee, date range, and an

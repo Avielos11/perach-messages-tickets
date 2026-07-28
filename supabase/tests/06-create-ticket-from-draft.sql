@@ -6,12 +6,12 @@ select id as dept_id from departments where key = 'clinic' \gset
 select id as svc_id, default_sla_hours as svc_sla
   from services where department_id = :'dept_id' order by sort_order, key limit 1 \gset
 
--- Routine ticket (priority 3): one department notification, no escalation.
+-- Routine ticket (priority 1 = lowest): one department notification, no escalation.
 select ticket_id as t1, ticket_number as tnum, sla_hours as th, department_name as dname
   from create_ticket_from_draft(
     jsonb_build_object('department_id', (:'dept_id')::text,
                        'service_id', (:'svc_id')::text,
-                       'priority', '3',
+                       'priority', '1',
                        'description', 'routine, with, commas'),
     null) \gset
 
@@ -26,11 +26,11 @@ select is(
   1,
   'routine ticket queues exactly one (department) notification');
 
--- Urgent ticket (priority 1): department notification + manager escalation.
+-- Urgent ticket (priority 3 = highest): department notification + manager escalation.
 select ticket_id as t2
   from create_ticket_from_draft(
     jsonb_build_object('department_id', (:'dept_id')::text,
-                       'priority', '1',
+                       'priority', '3',
                        'description', 'urgent'),
     null) \gset
 select is(

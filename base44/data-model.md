@@ -11,7 +11,7 @@ Bind Base44 entities to these Supabase tables and views. Column detail lives in
 | `id` | uuid | |
 | `ticket_number` | text | `KP-YYYY-NNNNNN`, read-only (DB-generated) |
 | `status` | enum | open · assigned · waiting_for_information · in_progress · completed · closed · cancelled · overdue |
-| `priority` | int 1–5 | 1 = urgent … 5 = routine |
+| `priority` | int 1–3 | 3 = highest urgency … 1 = lowest (default 1) |
 | `channel` | enum | whatsapp · dashboard · email · phone |
 | `resident_id` / `resident_name_raw` | uuid / text | linked resident, or free text the family typed |
 | `family_id` | uuid | |

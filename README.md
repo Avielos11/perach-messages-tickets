@@ -38,12 +38,27 @@ Full detail: [`docs/01-architecture.md`](docs/01-architecture.md).
 
 ```
 docs/                 Architecture & specs (read in order 01 → 07)
-supabase/migrations/  0001 schema · 0002 functions/triggers · 0003 RLS
+supabase/migrations/  0001 schema · 0002 functions/triggers · 0003 RLS ·
+                      0004 report views · 0005 create_ticket_from_draft ·
+                      0006 notification dispatch · 0007 priority (3 levels)
 supabase/seed.sql     Departments, services, settings, storage bucket
-n8n/workflows/        Importable workflow JSON (wa-inbound starter)
-base44/               Dashboard config & generated types
+supabase/tests/       pgTAP database tests (run ./scripts/run-pgtap.sh)
+n8n/workflows/        wa-verify · wa-inbound · notify-dispatch · sla-sweep
+base44/               Dashboard spec: README, data-model, screens, types.ts, build-prompts
 .env.example          All required secrets (copy to .env, never commit)
 ```
+
+## Build status
+
+- **Database** — migrations `0001`–`0007` applied to the live Supabase project and
+  verified by a pgTAP suite (`supabase/tests/`, `./scripts/run-pgtap.sh`).
+- **Workflows** — `wa-verify`, `wa-inbound` (full conversation → ticket),
+  `notify-dispatch` (staff email + family WhatsApp), and `sla-sweep` are built as
+  importable JSON. Ticket creation and notification dispatch run through Postgres
+  functions (`create_ticket_from_draft`, `dispatch_prepare`).
+- **Dashboard** — Base44 spec + build prompts in `base44/`; built against Supabase.
+- **Remaining** — register WhatsApp message templates in Meta; attach OpenAI
+  enrichment to `wa-inbound`.
 
 ## Documentation index (the 12 deliverables)
 
@@ -61,10 +76,16 @@ base44/               Dashboard config & generated types
 ```bash
 cp .env.example .env            # fill in secrets
 supabase start                  # local Postgres + Studio
-supabase db reset               # applies migrations 0001–0003 + seed
+supabase db reset               # applies migrations 0001–0007 + seed
+./scripts/run-pgtap.sh          # run the database tests (green = healthy)
 # import n8n/workflows/*.json into your n8n instance
 # point a WhatsApp test number's webhook at n8n /webhook/wa
 ```
+
+> No Supabase CLI? Apply migrations directly with `psql` against
+> `SUPABASE_DB_URL` (use the IPv4 **session pooler** host, e.g.
+> `aws-0-<region>.pooler.supabase.com:5432`, if the direct `db.<ref>` host is
+> IPv6-only). See `HANDOFF.md`.
 
 ## Ticket numbering
 `KP-YYYY-NNNNNN`, sequential, resets each calendar year — generated atomically by
