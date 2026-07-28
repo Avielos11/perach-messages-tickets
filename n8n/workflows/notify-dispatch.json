@@ -101,9 +101,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select mark_notification_result($1::uuid, $2::boolean, nullif($3,''));",
+        "query": "select mark_notification_result($1::uuid, $2::boolean);",
         "options": {
-          "queryReplacement": "={{ $('Prepare').item.json.notification_id }},{{ $json.error ? 'false' : 'true' }},{{ $json.error ? 'email send failed' : '' }}"
+          "queryReplacement": "={{ $('Prepare').item.json.notification_id }},{{ $json.error ? 'false' : 'true' }}"
         }
       },
       "id": "mark-email",
@@ -165,9 +165,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "select mark_notification_result($1::uuid, $2::boolean, nullif($3,''));",
+        "query": "select mark_notification_result($1::uuid, $2::boolean);",
         "options": {
-          "queryReplacement": "={{ $('Prepare').item.json.notification_id }},{{ $json.error ? 'false' : 'true' }},{{ $json.error ? 'whatsapp send failed' : '' }}"
+          "queryReplacement": "={{ $('Prepare').item.json.notification_id }},{{ $json.error ? 'false' : 'true' }}"
         }
       },
       "id": "mark-wa",
