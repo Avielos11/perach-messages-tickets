@@ -8,17 +8,17 @@ insert into tickets(department_id, description)
 values (:'dept_id', 'pgtap guard ticket')
 returning id as tid \gset
 
--- With NO authenticated actor (family / AI / system), completing must fail.
+-- With NO authenticated actor (family / AI / system), terminal statuses fail.
 select set_config('request.jwt.claim.sub', '', true);
 select throws_ok(
   format($$update tickets set status='completed' where id=%L$$, :'tid'),
-  'Tickets can only be completed/closed by an authenticated staff member',
+  'Status "completed" can only be set by an authenticated staff member',
   'family/AI/system cannot complete a ticket');
 
 select throws_ok(
-  format($$update tickets set status='closed' where id=%L$$, :'tid'),
-  'Tickets can only be completed/closed by an authenticated staff member',
-  'family/AI/system cannot close a ticket');
+  format($$update tickets set status='cancelled' where id=%L$$, :'tid'),
+  'Status "cancelled" can only be set by an authenticated staff member',
+  'family/AI/system cannot cancel a ticket');
 
 -- With an authenticated staff actor, moving to in_progress stamps first response,
 -- and completing stamps resolved_at.

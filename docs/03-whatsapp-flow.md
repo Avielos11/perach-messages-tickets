@@ -14,8 +14,8 @@ buttons) so families tap instead of type — critical for accessibility.
 | `choose_department` | Interactive **list**: Clinic / Health Professionals | list row id | `department_key` | `choose_service` |
 | `choose_service` | Interactive **list** of that dept's services | list row id | `service_key` | `identify_resident` |
 | `identify_resident` | "Which resident?" (list of residents linked to this phone, or free text) | row id / text | `resident_id` or `resident_name_raw` | `resident_division` |
-| `resident_division` | "Which division (חטיבה) is the resident in?" | free text | `resident_division` | `apartment` |
-| `apartment` | "Apartment name or number?" | free text | `apartment_raw` | `relationship` |
+| `resident_division` | Interactive **list** of divisions (`divisions` table) | list row id | `division_id`, `resident_division` (name) | `apartment` |
+| `apartment` | Interactive **list** of that division's apartments (`apartments`) | list row id | `apartment_id`, `apartment_raw` (name) | `relationship` |
 | `relationship` | Buttons: Parent / Sibling / Guardian / Other | button / text | `relationship` | `priority` |
 | `priority` | Interactive list of 3 (3 = highest … 1 = lowest) | row id | `priority` | `description` |
 | `description` | "Describe the request in a few words" | free text | `description` | `attachment` |

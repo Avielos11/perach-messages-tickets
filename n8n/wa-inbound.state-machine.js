@@ -10,6 +10,7 @@ let step  = session.expired ? 'welcome' : (session.current_step || 'welcome');
 let draft = typeof session.draft === 'string' ? JSON.parse(session.draft || '{}') : (session.draft || {});
 const departments = menus.departments || [];
 const residents   = menus.residents || [];
+const divisions   = menus.divisions || [];
 const choice = inbound.choice;
 const text   = (inbound.text || '').trim();
 
@@ -44,8 +45,10 @@ const priorityList = () => M.list('דחיפות', 'מה דרגת הדחיפות?
   [{id:'3',title:'3 – גבוה'},{id:'2',title:'2 – בינוני'},{id:'1',title:'1 – נמוך'}]);
 const attachmentPrompt = () => M.buttons('אפשר לצרף תמונה או מסמך, או לדלג.', [{ id:'skip', title:'דלג' }]);
 const askCallerName = () => M.text('לפני שנתחיל — מה השם המלא שלך (הפונה)?');
-const askDivision   = () => M.text('לאיזו חטיבה שייך/ת הדייר/ת?');
-const askApartment  = () => M.text('מה שם או מספר הדירה?');
+const divisionList  = () => M.list('בחירת חטיבה', 'לאיזו חטיבה שייך/ת הדייר/ת?',
+  divisions.map(d => ({ id:d.id, title:d.name })));
+const apartmentList = (dv) => M.list('בחירת דירה', 'באיזו דירה?',
+  (dv?.apartments || []).map(a => ({ id:a.id, title:a.name })));
 const confirmCard = () => {
   const dept = departments.find(d => d.id === draft.department_id);
   const svc  = dept?.services?.find(s => s.id === draft.service_id);
@@ -103,21 +106,26 @@ switch (step) {
     if (res) draft.resident_id = res.id;
     else if (text) draft.resident_name_raw = text;
     else { outbound = residentPrompt(); break; }
-    step = 'resident_division'; outbound = askDivision();
+    step = 'resident_division'; outbound = divisionList();
     break;
   }
 
-  case 'resident_division':
-    if (!text) { outbound = askDivision(); break; }
-    draft.resident_division = text;
-    step = 'apartment'; outbound = askApartment();
+  case 'resident_division': {
+    const dv = divisions.find(x => x.id === choice);
+    if (!dv) { outbound = divisionList(); break; }
+    draft.division_id = dv.id; draft.resident_division = dv.name;
+    step = 'apartment'; outbound = apartmentList(dv);
     break;
+  }
 
-  case 'apartment':
-    if (!text) { outbound = askApartment(); break; }
-    draft.apartment_raw = text;
+  case 'apartment': {
+    const dv = divisions.find(x => x.id === draft.division_id);
+    const ap = dv?.apartments?.find(a => a.id === choice);
+    if (!ap) { outbound = apartmentList(dv); break; }
+    draft.apartment_id = ap.id; draft.apartment_raw = ap.name;
     step = 'relationship'; outbound = relationshipButtons();
     break;
+  }
   case 'relationship':
     draft.relationship = choice || text || null;
     step = 'priority'; outbound = priorityList();

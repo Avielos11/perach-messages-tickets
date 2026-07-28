@@ -10,7 +10,8 @@ Bind Base44 entities to these Supabase tables and views. Column detail lives in
 |---|---|---|
 | `id` | uuid | |
 | `ticket_number` | text | `KP-YYYY-NNNNNN`, read-only (DB-generated) |
-| `status` | enum | open · assigned · waiting_for_information · in_progress · completed · closed · cancelled · overdue |
+| `status` | text → `ticket_statuses.key` | new · in_progress · waiting_supplier · completed · cancelled (labels + rules in the `ticket_statuses` table; "overdue" is derived from `sla_due_at`, not a status) |
+| `apartment_id` | uuid → `apartments` | chosen apartment (bot now selects it from a list by division) |
 | `priority` | int 1–3 | 3 = highest urgency … 1 = lowest (default 1) |
 | `channel` | enum | whatsapp · dashboard · email · phone |
 | `resident_id` / `resident_name_raw` | uuid / text | linked resident, or free text the family typed |
@@ -68,6 +69,19 @@ Bind the **Reports** screen to these — never re-aggregate in the client.
 - `find_duplicate_candidates(p_resident_id uuid, p_description text, p_limit int)`
   → `{id, ticket_number, similarity, status}` — for the duplicate banner on the
   ticket-detail screen.
+
+## Lookup tables (fetch for dropdowns via PostgREST)
+
+Read these read-only reference tables directly for form dropdowns — they are the
+single source of truth, so no hard-coding:
+
+| Table | Endpoint | Use |
+|---|---|---|
+| `ticket_statuses` | `GET /rest/v1/ticket_statuses?order=sort_order` | status dropdown (`key` + `name_he`; `is_open`, `requires_staff`) |
+| `departments` | `GET /rest/v1/departments?order=sort_order` | department dropdown |
+| `services` | `GET /rest/v1/services?department_id=eq.{id}` | services for a department |
+| `divisions` | `GET /rest/v1/divisions?order=sort_order` | division dropdown |
+| `apartments` | `GET /rest/v1/apartments?division_id=eq.{id}&order=name` | apartments in a division |
 
 ## Enum reference
 

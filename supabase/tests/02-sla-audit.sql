@@ -23,13 +23,14 @@ select is(
   (:'cat')::timestamptz + make_interval(hours => (:svc_sla)::int),
   'sla_due_at = created_at + sla_hours');
 
--- Ticket WITHOUT a service: no SLA.
+-- Ticket WITHOUT a service still gets the 14-day (336h) default SLA (0011).
 insert into tickets(department_id, description)
 values (:'dept_id', 'pgtap no-service ticket')
 returning id as nosvc_tid \gset
-select ok(
-  (select sla_due_at is null from tickets where id = :'nosvc_tid'),
-  'ticket without a service has no sla_due_at');
+select is(
+  (select sla_hours from tickets where id = :'nosvc_tid'),
+  336,
+  'ticket without a service defaults to a 14-day (336h) SLA');
 
 -- Audit row written for the first insert, actor_type = system (no auth.uid()).
 select is(

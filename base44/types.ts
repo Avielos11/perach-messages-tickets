@@ -6,9 +6,16 @@
 export type AppRole =
   | 'administrator' | 'manager' | 'clinic' | 'health_professional' | 'family' | 'viewer';
 
+// Canonical list + Hebrew labels live in the `ticket_statuses` table.
 export type TicketStatus =
-  | 'open' | 'assigned' | 'waiting_for_information' | 'in_progress'
-  | 'completed' | 'closed' | 'cancelled' | 'overdue';
+  | 'new' | 'in_progress' | 'waiting_supplier' | 'completed' | 'cancelled';
+
+export interface TicketStatusRow {
+  key: TicketStatus; name_he: string; sort_order: number;
+  is_open: boolean; requires_staff: boolean;
+}
+
+export interface Division { id: string; name_he: string; sort_order: number; active: boolean; }
 
 export type TicketChannel = 'whatsapp' | 'dashboard' | 'email' | 'phone';
 export type SenderType = 'family' | 'staff' | 'system' | 'ai';
@@ -58,7 +65,7 @@ export interface Resident {
 }
 
 export interface Apartment {
-  id: string; name: string; division: string | null;
+  id: string; name: string; division: string | null; division_id: string | null;
   capacity: number | null; active: boolean; created_at: string;
 }
 

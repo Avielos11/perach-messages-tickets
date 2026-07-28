@@ -71,7 +71,9 @@ docs/                 Architecture & specs (read in order 01 → 07)
 supabase/migrations/  0001 schema · 0002 functions/triggers · 0003 RLS ·
                       0004 report views · 0005 create_ticket_from_draft ·
                       0006 notification dispatch · 0007 priority (3 levels) ·
-                      0008 caller/location fields
+                      0008 caller/location fields · 0009 real-time dispatch webhook ·
+                      0010 status reference table · 0011 default SLA 14 days ·
+                      0012 divisions + apartments
 supabase/seed.sql     Departments, services, settings, storage bucket
 supabase/tests/       pgTAP database tests (run ./scripts/run-pgtap.sh)
 n8n/workflows/        wa-verify · wa-inbound · notify-dispatch · sla-sweep
@@ -180,12 +182,21 @@ are in [`base44/`](base44/README.md).
 **Ticket numbering** — `KP-YYYY-NNNNNN`, sequential, resets each calendar year
 (`next_ticket_number()`).
 
-**Status lifecycle** — `open → assigned → waiting_for_information → in_progress →
-completed → closed` (plus `cancelled`, `overdue`). Transitions to
-`completed`/`closed` require an authenticated **staff** actor (DB-enforced).
+**Statuses** — 5, data-driven in the `ticket_statuses` table (fetch via
+`GET /rest/v1/ticket_statuses`): `new` (חדשה) · `in_progress` (בטיפול) ·
+`waiting_supplier` (ממתינה לספק חיצוני) · `completed` (הושלמה) · `cancelled`
+(בוטלה). `completed`/`cancelled` require an authenticated **staff** actor
+(DB-enforced). "Overdue" is **derived** from `sla_due_at`, not a status.
+
+**SLA** — every ticket defaults to **14 days** (336h); a service can override.
 
 **Priority** — 3 levels: **3 = highest**, 1 = lowest (default 1). Priority 3
-escalates to a manager. (Changed from the original 1–5/1=urgent scheme in `0007`.)
+escalates to a manager.
+
+**Divisions & apartments** — structured reference data (`divisions`,
+`apartments.division_id`); the bot offers apartments filtered by the chosen
+division. Fetch via `GET /rest/v1/divisions` and
+`/rest/v1/apartments?division_id=eq.{id}`.
 
 **Security** — RLS default-deny on every table · append-only audit log · private
 attachment bucket with signed URLs · service-role confined to n8n · anon key +
