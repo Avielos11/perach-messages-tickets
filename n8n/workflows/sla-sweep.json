@@ -1,0 +1,63 @@
+{
+  "name": "sla-sweep",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "sched15",
+      "name": "Every 15 minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select mark_overdue_tickets() as swept;",
+        "options": {}
+      },
+      "id": "sweep",
+      "name": "Mark Overdue",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 15 minutes": {
+      "main": [
+        [
+          {
+            "node": "Mark Overdue",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "_comment": "Every 15 minutes calls mark_overdue_tickets(): flips still-open tickets past their sla_due_at to 'overdue' and queues a 'ticket_overdue' staff notification for each (delivered by notify-dispatch). Business logic lives in the DB function; this workflow is just the scheduler. REQUIRES: Postgres credential on the Mark Overdue node."
+}

@@ -86,9 +86,16 @@ Copy `.env.example` → `.env` and fill in. `.env` is gitignored.
    `attachment`→`confirm_summary` transition (advisory `ai_*` fields only).
    All 5 DB-node queries validated live; the 3 Code-node scripts need a first
    run in n8n to confirm (no local JS runtime to lint them here).
-3. `notify-dispatch` and `sla-sweep` still to build. `wa-verify` — **DONE**
-   (`n8n/workflows/wa-verify.json`, Meta GET handshake).
+3. ~~`notify-dispatch`, `sla-sweep`, `wa-verify`~~ — **DONE**. `notify-dispatch.json`
+   drains the outbox (Gmail SMTP + WhatsApp) via `dispatch_prepare()`/`mark_notification_result()`
+   (migration `0006`); `sla-sweep.json` calls `mark_overdue_tickets()` every 15 min;
+   `wa-verify.json` is the Meta GET handshake. Migration `0006` also adds the
+   staff-status-hook trigger (auto-queues a family WhatsApp update on status change).
+   **Still to wire in n8n:** Postgres creds on the DB nodes, an SMTP credential,
+   a real From address, and (Cloud) real WhatsApp values instead of `$env`.
 4. ~~Write report views `v_report_*`~~ — **DONE** (`supabase/migrations/0004_report_views.sql`).
-5. Build Base44 dashboard screens.
+5. ~~Build Base44 dashboard screens~~ — **SPEC DONE** (`base44/`: README, data-model,
+   screens, types.ts, build-prompts). Actual build happens in Base44 against the
+   live Supabase project (needs `SUPABASE_ANON_KEY`).
 6. ~~pgTAP tests~~ — **DONE** (`supabase/tests/`, `scripts/run-pgtap.sh`). Extend
    with RLS row-visibility tests via real JWT once staff auth users exist.
