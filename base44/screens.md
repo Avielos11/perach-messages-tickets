@@ -53,6 +53,9 @@ Bind each card to a `v_report_*` view (see `data-model.md`). Suggested layout:
 
 ## Cross-cutting
 - **Language/RTL:** Hebrew primary, `dir="rtl"`.
+- **Time to handle / SLA in DAYS:** `sla_hours` is stored in hours; always display
+  it as **days** (`round(sla_hours / 24)`), and show the SLA countdown
+  (`sla_due_at − now`) in days too. Never surface raw hours to users.
 - **Status colors (suggested):** open=grey, assigned=blue, in_progress=indigo,
   waiting_for_information=amber, completed=green, closed=slate, cancelled=zinc,
   overdue=red.

@@ -66,7 +66,7 @@ buttons) so families tap instead of type — critical for accessibility.
 ✅ הפנייה נקלטה!
 מספר פנייה: {ticket_number}
 המחלקה האחראית: {department}
-זמן טיפול צפוי: עד {sla_hours} שעות.
+זמן טיפול צפוי: עד {round(sla_hours/24)} ימים.
 נעדכן אתכם בהתקדמות. תודה 🙏
 ```
 

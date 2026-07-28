@@ -190,7 +190,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Build the family confirmation from create_ticket_from_draft()'s result row.\nconst r  = $json;\nconst to = $node['State Machine'].json.to;\nconst body = [\n  '✅ הפנייה נקלטה!',\n  'מספר פנייה: ' + r.ticket_number,\n  'המחלקה האחראית: ' + (r.department_name || ''),\n  r.sla_hours ? ('זמן טיפול צפוי: עד ' + r.sla_hours + ' שעות.') : '',\n  'נעדכן אתכם בהתקדמות. תודה 🙏'\n].filter(Boolean).join('\\n');\nreturn [{ json: { to, outbound: { messaging_product:'whatsapp', to, type:'text', text:{ body } } } }];"
+        "jsCode": "// Build the family confirmation from create_ticket_from_draft()'s result row.\nconst r  = $json;\nconst to = $node['State Machine'].json.to;\nconst body = [\n  '✅ הפנייה נקלטה!',\n  'מספר פנייה: ' + r.ticket_number,\n  'המחלקה האחראית: ' + (r.department_name || ''),\n  r.sla_hours ? ('זמן טיפול צפוי: עד ' + Math.round(r.sla_hours/24) + (Math.round(r.sla_hours/24)===1?' יום.':' ימים.')) : '',\n  'נעדכן אתכם בהתקדמות. תודה 🙏'\n].filter(Boolean).join('\\n');\nreturn [{ json: { to, outbound: { messaging_product:'whatsapp', to, type:'text', text:{ body } } } }];"
       },
       "id": "build-confirm",
       "name": "Build Confirmation",
