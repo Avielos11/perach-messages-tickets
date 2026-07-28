@@ -1,0 +1,451 @@
+{
+  "name": "wa-inbound",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-in",
+      "name": "WhatsApp Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        340
+      ],
+      "webhookId": "wa-inbound"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "EVENT_RECEIVED",
+        "options": {}
+      },
+      "id": "respond-200",
+      "name": "Respond 200 (fast)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        420,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract the first inbound message + normalise the tapped choice id.\nconst value = $json.body?.entry?.[0]?.changes?.[0]?.value;\nconst msg = value?.messages?.[0];\nif (!msg) return [];               // delivery/status callbacks -> ignore\nconst inter = msg.interactive || null;\nlet choice = null, choiceTitle = null;\nif (inter?.type === 'button_reply') { choice = inter.button_reply.id; choiceTitle = inter.button_reply.title; }\nelse if (inter?.type === 'list_reply') { choice = inter.list_reply.id; choiceTitle = inter.list_reply.title; }\nreturn [{ json: {\n  phone: msg.from,\n  wa_message_id: msg.id,\n  type: msg.type,\n  text: msg.text?.body ?? null,\n  choice,\n  choiceTitle,\n  media_id: msg.image?.id ?? msg.document?.id ?? null,\n  contact_name: value?.contacts?.[0]?.profile?.name ?? null\n}}];"
+      },
+      "id": "parse",
+      "name": "Parse Inbound",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "with fam as (\n  insert into families(phone_e164) values ($1)\n  on conflict (phone_e164) do update set updated_at = now()\n  returning id\n)\ninsert into wa_sessions(phone_e164, family_id)\nvalues ($1, (select id from fam))\non conflict (phone_e164) do update\n  set updated_at = now(),\n      family_id = coalesce(wa_sessions.family_id, (select id from fam))\nreturning id, current_step, draft, family_id, last_wa_message_id,\n          (expires_at < now()) as expired;",
+        "options": {
+          "queryReplacement": "={{ $node['Parse Inbound'].json.phone }}"
+        }
+      },
+      "id": "upsert-session",
+      "name": "Upsert Session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        820,
+        340
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $node['Parse Inbound'].json.wa_message_id }}",
+              "rightValue": "={{ $json.last_wa_message_id }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-new",
+      "name": "New message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select\n (select coalesce(jsonb_agg(jsonb_build_object(\n     'id', d.id, 'key', d.key, 'name', d.name_he,\n     'services', (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'key', s.key, 'name', s.name_he)\n                    order by s.sort_order, s.key), '[]'::jsonb)\n                  from services s where s.department_id = d.id and s.active)\n   ) order by d.sort_order, d.key), '[]'::jsonb)\n   from departments d where d.active) as departments,\n (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'name', r.full_name)), '[]'::jsonb)\n   from residents r\n   join family_residents fr on fr.resident_id = r.id\n   join families f on f.id = fr.family_id\n   where f.phone_e164 = $1 and r.active) as residents;",
+        "options": {
+          "queryReplacement": "={{ $node['Parse Inbound'].json.phone }}"
+        }
+      },
+      "id": "load-menus",
+      "name": "Load Menus",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1240,
+        260
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Deterministic WhatsApp conversation state machine (docs/03-whatsapp-flow.md).\n// The single owner of transitions. Reads the session step + tapped choice,\n// mutates the draft, computes the next step, and builds the outbound message.\nconst session = $node['Upsert Session'].json;\nconst inbound = $node['Parse Inbound'].json;\nconst menus   = $node['Load Menus'].json || {};\n\nconst to = inbound.phone;\nlet step  = session.expired ? 'welcome' : (session.current_step || 'welcome');\nlet draft = typeof session.draft === 'string' ? JSON.parse(session.draft || '{}') : (session.draft || {});\nconst departments = menus.departments || [];\nconst residents   = menus.residents || [];\nconst choice = inbound.choice;\nconst text   = (inbound.text || '').trim();\n\n// ---- WhatsApp Graph API message builders ----\nconst M = {\n  text: (body) => ({ messaging_product:'whatsapp', to, type:'text', text:{ body } }),\n  buttons: (body, buttons, header) => ({ messaging_product:'whatsapp', to, type:'interactive',\n    interactive:{ type:'button', ...(header?{header:{type:'text',text:header}}:{}),\n      body:{ text: body },\n      action:{ buttons: buttons.slice(0,3).map(b => ({ type:'reply', reply:{ id:b.id, title:b.title.slice(0,20) } })) } } }),\n  list: (header, body, rows, buttonLabel) => ({ messaging_product:'whatsapp', to, type:'interactive',\n    interactive:{ type:'list', header:{ type:'text', text: header }, body:{ text: body },\n      action:{ button: buttonLabel || 'בחר',\n        sections:[{ title: header.slice(0,24),\n          rows: rows.slice(0,10).map(r => ({ id:r.id, title:(r.title||'').slice(0,24),\n            ...(r.description?{description:r.description.slice(0,72)}:{}) })) }] } } })\n};\n\nconst welcomeMsg = () => M.buttons(\n  'שלום 👋 הגעתם למערכת הפניות של כפר פרח.\\nכאן אפשר לפתוח פנייה שתטופל על ידי הצוות המתאים.',\n  [{ id:'start', title:'פנייה חדשה' }]);\nconst deptList = () => M.list('בחירת מחלקה', 'לאיזו מחלקה תרצו לפנות?',\n  departments.map(d => ({ id:d.id, title:d.name })));\nconst serviceList = (dept) => M.list('בחירת שירות', 'במה נוכל לעזור?',\n  (dept?.services || []).map(s => ({ id:s.id, title:s.name })));\nconst residentPrompt = () => residents.length\n  ? M.list('בחירת דייר', 'עבור מי הפנייה?', residents.map(r => ({ id:r.id, title:r.name })))\n  : M.text('עבור מי הפנייה? נא לכתוב את שם הדייר/ת.');\nconst relationshipButtons = () => M.buttons('מה הקשר שלכם לדייר/ת?',\n  [{ id:'parent', title:'הורה' }, { id:'sibling', title:'אח/אחות' }, { id:'guardian', title:'אפוטרופוס' }]);\nconst priorityList = () => M.list('דחיפות', 'מה דרגת הדחיפות?',\n  [{id:'1',title:'1 – דחוף'},{id:'2',title:'2 – גבוה'},{id:'3',title:'3 – רגיל'},{id:'4',title:'4 – נמוך'},{id:'5',title:'5 – שגרתי'}]);\nconst attachmentPrompt = () => M.buttons('אפשר לצרף תמונה או מסמך, או לדלג.', [{ id:'skip', title:'דלג' }]);\nconst confirmCard = () => {\n  const dept = departments.find(d => d.id === draft.department_id);\n  const svc  = dept?.services?.find(s => s.id === draft.service_id);\n  const resident = residents.find(r => r.id === draft.resident_id);\n  const prio = { '1':'דחוף','2':'גבוה','3':'רגיל','4':'נמוך','5':'שגרתי' }[String(draft.priority)] || 'רגיל';\n  const lines = [\n    'לסיכום הפנייה שלכם:',\n    'מחלקה: ' + (dept?.name || '—'),\n    'נושא: ' + (svc?.name || '—'),\n    'דייר/ת: ' + (resident?.name || draft.resident_name_raw || '—'),\n    'דחיפות: ' + prio,\n    'תיאור: ' + (draft.description || '—')\n  ];\n  if (draft.attachment_media_id) lines.push('📎 מצורף קובץ');\n  lines.push('', 'לאישור לחצו \"אישור\", לתיקון \"עריכה\".');\n  return M.buttons(lines.join('\\n'),\n    [{ id:'confirm', title:'אישור' }, { id:'edit', title:'עריכה' }, { id:'cancel', title:'ביטול' }]);\n};\n\nlet action = 'send';\nlet outbound;\n\nswitch (step) {\n  case 'welcome':\n    if (choice === 'start') { step = 'choose_department'; outbound = deptList(); }\n    else { if (text && !draft.description) draft.description_seed = text; outbound = welcomeMsg(); step = 'welcome'; }\n    break;\n  case 'choose_department': {\n    const dept = departments.find(d => d.id === choice);\n    if (!dept) { outbound = deptList(); break; }\n    draft.department_id = dept.id; draft.department_key = dept.key;\n    step = 'choose_service'; outbound = serviceList(dept);\n    break;\n  }\n  case 'choose_service': {\n    const dept = departments.find(d => d.id === draft.department_id);\n    const svc  = dept?.services?.find(s => s.id === choice);\n    if (!svc) { outbound = serviceList(dept); break; }\n    draft.service_id = svc.id; draft.service_key = svc.key;\n    step = 'identify_resident'; outbound = residentPrompt();\n    break;\n  }\n  case 'identify_resident': {\n    const res = residents.find(r => r.id === choice);\n    if (res) draft.resident_id = res.id;\n    else if (text) draft.resident_name_raw = text;\n    else { outbound = residentPrompt(); break; }\n    step = 'relationship'; outbound = relationshipButtons();\n    break;\n  }\n  case 'relationship':\n    draft.relationship = choice || text || null;\n    step = 'priority'; outbound = priorityList();\n    break;\n  case 'priority': {\n    const p = parseInt(choice || text, 10);\n    if (!(p >= 1 && p <= 5)) { outbound = priorityList(); break; }\n    draft.priority = p;\n    step = 'description'; outbound = M.text('תארו בבקשה את הפנייה בכמה מילים.');\n    break;\n  }\n  case 'description':\n    if (!text) { outbound = M.text('תארו בבקשה את הפנייה בכמה מילים.'); break; }\n    draft.description = text;\n    step = 'attachment'; outbound = attachmentPrompt();\n    break;\n  case 'attachment':\n    if (inbound.media_id) draft.attachment_media_id = inbound.media_id;\n    // AI enrichment (find_duplicate_candidates + OpenAI) plugs in here before\n    // confirm; it only writes advisory draft.ai_* fields. See _comment.\n    step = 'confirm_summary'; outbound = confirmCard();\n    break;\n  case 'confirm_summary':\n    if (choice === 'confirm') { action = 'create_ticket'; }\n    else if (choice === 'edit') { step = 'description'; outbound = M.text('שלחו תיאור מעודכן לפנייה.'); }\n    else if (choice === 'cancel') { step = 'welcome'; draft = {}; outbound = M.text('הפנייה בוטלה. לפתיחת פנייה חדשה שלחו הודעה כאן.'); }\n    else { outbound = confirmCard(); }\n    break;\n  default:\n    step = 'welcome'; draft = {}; outbound = welcomeMsg();\n}\n\ndraft.wa_message_id = inbound.wa_message_id;\nconst draft_b64 = Buffer.from(JSON.stringify(draft), 'utf8').toString('base64');\n\nreturn [{ json: {\n  action, next_step: step, draft, draft_b64,\n  outbound: outbound || null, to,\n  session_id: session.id, wa_message_id: inbound.wa_message_id\n}}];"
+      },
+      "id": "state-machine",
+      "name": "State Machine",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "create_ticket",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "if-create",
+      "name": "Create ticket?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1640,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select * from create_ticket_from_draft(convert_from(decode($1,'base64'),'UTF8')::jsonb, nullif($2,'')::uuid);",
+        "options": {
+          "queryReplacement": "={{ $node['State Machine'].json.draft_b64 }},{{ $node['Upsert Session'].json.family_id }}"
+        }
+      },
+      "id": "create-ticket",
+      "name": "Create Ticket",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1860,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the family confirmation from create_ticket_from_draft()'s result row.\nconst r  = $json;\nconst to = $node['State Machine'].json.to;\nconst body = [\n  '✅ הפנייה נקלטה!',\n  'מספר פנייה: ' + r.ticket_number,\n  'המחלקה האחראית: ' + (r.department_name || ''),\n  r.sla_hours ? ('זמן טיפול צפוי: עד ' + r.sla_hours + ' שעות.') : '',\n  'נעדכן אתכם בהתקדמות. תודה 🙏'\n].filter(Boolean).join('\\n');\nreturn [{ json: { to, outbound: { messaging_product:'whatsapp', to, type:'text', text:{ body } } } }];"
+      },
+      "id": "build-confirm",
+      "name": "Build Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2060,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update wa_sessions set current_step = 'welcome', draft = '{}'::jsonb,\n  last_wa_message_id = nullif($1,''),\n  expires_at = now() + interval '30 minutes', updated_at = now()\nwhere id = $2;",
+        "options": {
+          "queryReplacement": "={{ $node['State Machine'].json.wa_message_id }},{{ $node['State Machine'].json.session_id }}"
+        }
+      },
+      "id": "reset-session",
+      "name": "Reset Session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        2260,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v20.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $node['Build Confirmation'].json.outbound }}",
+        "options": {}
+      },
+      "id": "send-confirm",
+      "name": "Send Confirmation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2460,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update wa_sessions set current_step = $1,\n  draft = convert_from(decode($2,'base64'),'UTF8')::jsonb,\n  last_wa_message_id = nullif($3,''),\n  expires_at = now() + interval '30 minutes', updated_at = now()\nwhere id = $4;",
+        "options": {
+          "queryReplacement": "={{ $node['State Machine'].json.next_step }},{{ $node['State Machine'].json.draft_b64 }},{{ $node['State Machine'].json.wa_message_id }},{{ $node['State Machine'].json.session_id }}"
+        }
+      },
+      "id": "persist-session",
+      "name": "Persist Session",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1860,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v20.0/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $node['State Machine'].json.outbound }}",
+        "options": {}
+      },
+      "id": "send-menu",
+      "name": "Send Menu Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2060,
+        360
+      ]
+    }
+  ],
+  "connections": {
+    "WhatsApp Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 (fast)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200 (fast)": {
+      "main": [
+        [
+          {
+            "node": "Parse Inbound",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Inbound": {
+      "main": [
+        [
+          {
+            "node": "Upsert Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Session": {
+      "main": [
+        [
+          {
+            "node": "New message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New message?": {
+      "main": [
+        [
+          {
+            "node": "Load Menus",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Load Menus": {
+      "main": [
+        [
+          {
+            "node": "State Machine",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "State Machine": {
+      "main": [
+        [
+          {
+            "node": "Create ticket?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create ticket?": {
+      "main": [
+        [
+          {
+            "node": "Create Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Persist Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Ticket": {
+      "main": [
+        [
+          {
+            "node": "Build Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Reset Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Session": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Session": {
+      "main": [
+        [
+          {
+            "node": "Send Menu Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "_comment": "Deterministic WhatsApp conversation -> ticket. Business rules live in Postgres (create_ticket_from_draft, migration 0005); n8n is transport glue. Idempotency: skip when wa_message_id == wa_sessions.last_wa_message_id. Draft is passed to SQL base64-encoded to avoid n8n comma-splitting of query parameters. AI enrichment (find_duplicate_candidates + OpenAI JSON) plugs in at the 'attachment'->'confirm_summary' transition and only writes advisory draft.ai_* fields. Requires a Postgres credential (service_role) on the 5 DB nodes and $env WHATSAPP_PHONE_NUMBER_ID/WHATSAPP_TOKEN for the send nodes."
+}

@@ -80,9 +80,14 @@ Copy `.env.example` → `.env` and fill in. `.env` is gitignored.
 
 ## Remaining work after DB is live (in order)
 1. Register WhatsApp message templates in Meta Business Manager.
-2. Implement the `wa-inbound` n8n State Machine node (transition table in
-   `docs/03-whatsapp-flow.md`) + attach ticket-INSERT / OpenAI / notify branches.
-3. Build the `notify-dispatch`, `sla-sweep`, `wa-verify` workflows.
+2. ~~Implement the `wa-inbound` n8n State Machine~~ — **DONE** (`n8n/workflows/wa-inbound.json`,
+   14 nodes, full transition table). Ticket creation is via `create_ticket_from_draft()`
+   (migration `0005`). **OpenAI enrichment still to attach** at the
+   `attachment`→`confirm_summary` transition (advisory `ai_*` fields only).
+   All 5 DB-node queries validated live; the 3 Code-node scripts need a first
+   run in n8n to confirm (no local JS runtime to lint them here).
+3. `notify-dispatch` and `sla-sweep` still to build. `wa-verify` — **DONE**
+   (`n8n/workflows/wa-verify.json`, Meta GET handshake).
 4. ~~Write report views `v_report_*`~~ — **DONE** (`supabase/migrations/0004_report_views.sql`).
 5. Build Base44 dashboard screens.
 6. ~~pgTAP tests~~ — **DONE** (`supabase/tests/`, `scripts/run-pgtap.sh`). Extend

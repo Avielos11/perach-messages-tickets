@@ -1,0 +1,80 @@
+{
+  "name": "wa-verify",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "wa",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "verify-webhook",
+      "name": "Meta Verify (GET /wa)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "wa-verify"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.query['hub.mode'] }}",
+              "rightValue": "subscribe",
+              "operator": { "type": "string", "operation": "equals" }
+            },
+            {
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "rightValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "token-matches",
+      "name": "Token matches?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "respond-challenge",
+      "name": "Echo hub.challenge (200)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [720, 220]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "Forbidden",
+        "options": { "responseCode": 403 }
+      },
+      "id": "respond-forbidden",
+      "name": "Reject (403)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [720, 400]
+    }
+  ],
+  "connections": {
+    "Meta Verify (GET /wa)": { "main": [[{ "node": "Token matches?", "type": "main", "index": 0 }]] },
+    "Token matches?": {
+      "main": [
+        [{ "node": "Echo hub.challenge (200)", "type": "main", "index": 0 }],
+        [{ "node": "Reject (403)", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "_comment": "Meta webhook verification handshake. Meta sends GET /wa?hub.mode=subscribe&hub.verify_token=...&hub.challenge=... — echo the challenge iff the token equals $env.WHATSAPP_VERIFY_TOKEN. Shares path 'wa' with wa-inbound (POST); n8n keys webhooks by method+path so both coexist."
+}
