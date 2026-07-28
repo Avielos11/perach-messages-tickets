@@ -15,8 +15,14 @@ numbering, seed counts, RLS, and the guarded insert all pass. Report views
 (`0004_report_views.sql`, ten `v_report_*` views) applied and smoke-tested.
 Connection uses the **IPv4 Session pooler** (`aws-0-ap-southeast-2.pooler.supabase.com:5432`,
 user `postgres.<ref>`) — the direct `db.<ref>` host is IPv6-only and unreachable here.
-Bug fixed en route: `audit_row()` needed a `::sender_type` cast (was blocking all
-inserts on audited tables).
+pgTAP test suite added under `supabase/tests/` (run `./scripts/run-pgtap.sh`) —
+24 assertions, all green.
+
+Two production-blocking bugs found & fixed en route (both in `audit_row()`,
+`0002`): (1) needed a `::sender_type` cast — was blocking *all* inserts on
+audited tables; (2) referenced `new.status` on `profiles`/`residents`/
+`attachments`, which have no `status` column — was blocking *all* updates on
+those tables. Both now covered by tests.
 
 ## Next task: connect to Supabase and apply migrations
 
@@ -79,4 +85,5 @@ Copy `.env.example` → `.env` and fill in. `.env` is gitignored.
 3. Build the `notify-dispatch`, `sla-sweep`, `wa-verify` workflows.
 4. ~~Write report views `v_report_*`~~ — **DONE** (`supabase/migrations/0004_report_views.sql`).
 5. Build Base44 dashboard screens.
-6. pgTAP tests (`docs/07-testing-deploy-ops.md`).
+6. ~~pgTAP tests~~ — **DONE** (`supabase/tests/`, `scripts/run-pgtap.sh`). Extend
+   with RLS row-visibility tests via real JWT once staff auth users exist.

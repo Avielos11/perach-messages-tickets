@@ -142,7 +142,9 @@ begin
     v_before := null; v_after := to_jsonb(new); v_action := 'INSERT';
   elsif tg_op = 'UPDATE' then
     v_before := to_jsonb(old); v_after := to_jsonb(new);
-    v_action := case when new.status is distinct from old.status
+    -- Compare via jsonb so this trigger works on tables without a `status`
+    -- column (profiles/residents/attachments); only `tickets` has one.
+    v_action := case when (v_after->>'status') is distinct from (v_before->>'status')
                      then 'status_change' else 'UPDATE' end;
   elsif tg_op = 'DELETE' then
     v_before := to_jsonb(old); v_after := null; v_action := 'DELETE';
