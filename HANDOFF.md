@@ -9,8 +9,14 @@ The full foundation is built and committed to this repo (see `README.md` index):
 architecture, Supabase schema + functions/triggers + RLS, seed, WhatsApp flow,
 AI prompts, n8n workflow design + starter JSON, dashboard/API doc, ops doc.
 
-**The SQL migrations have NOT yet been run against a live Postgres.** That is the
-immediate next task.
+**DONE (2026-07-28):** Migrations `0001`–`0003` + `seed.sql` applied to the live
+Supabase project (`prtuelodedeghyxgqkvr`, ap-southeast-2) and verified — ticket
+numbering, seed counts, RLS, and the guarded insert all pass. Report views
+(`0004_report_views.sql`, ten `v_report_*` views) applied and smoke-tested.
+Connection uses the **IPv4 Session pooler** (`aws-0-ap-southeast-2.pooler.supabase.com:5432`,
+user `postgres.<ref>`) — the direct `db.<ref>` host is IPv6-only and unreachable here.
+Bug fixed en route: `audit_row()` needed a `::sender_type` cast (was blocking all
+inserts on audited tables).
 
 ## Next task: connect to Supabase and apply migrations
 
@@ -71,6 +77,6 @@ Copy `.env.example` → `.env` and fill in. `.env` is gitignored.
 2. Implement the `wa-inbound` n8n State Machine node (transition table in
    `docs/03-whatsapp-flow.md`) + attach ticket-INSERT / OpenAI / notify branches.
 3. Build the `notify-dispatch`, `sla-sweep`, `wa-verify` workflows.
-4. Write report views `v_report_*` (`docs/06-dashboard-and-api.md`).
+4. ~~Write report views `v_report_*`~~ — **DONE** (`supabase/migrations/0004_report_views.sql`).
 5. Build Base44 dashboard screens.
 6. pgTAP tests (`docs/07-testing-deploy-ops.md`).
