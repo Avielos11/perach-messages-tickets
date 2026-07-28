@@ -6,14 +6,15 @@
         "rule": {
           "interval": [
             {
-              "field": "minutes",
-              "minutesInterval": 15
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8
             }
           ]
         }
       },
       "id": "sched15",
-      "name": "Every 15 minutes",
+      "name": "Every day 08:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -44,7 +45,7 @@
     }
   ],
   "connections": {
-    "Every 15 minutes": {
+    "Every day 08:00": {
       "main": [
         [
           {
@@ -59,5 +60,5 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "_comment": "Every 15 minutes calls mark_overdue_tickets(): flips still-open tickets past their sla_due_at to 'overdue' and queues a 'ticket_overdue' staff notification for each (delivered by notify-dispatch). Business logic lives in the DB function; this workflow is just the scheduler. REQUIRES: Postgres credential on the Mark Overdue node."
+  "_comment": "Once a day (08:00) calls mark_overdue_tickets(): flips still-open tickets past their sla_due_at to 'overdue' and queues a 'ticket_overdue' staff notification for each (delivered by notify-dispatch). Business logic lives in the DB function; this workflow is just the scheduler. REQUIRES: Postgres credential on the Mark Overdue node."
 }

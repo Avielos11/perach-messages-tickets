@@ -6,14 +6,15 @@
         "rule": {
           "interval": [
             {
-              "field": "minutes",
-              "minutesInterval": 1
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8
             }
           ]
         }
       },
       "id": "sched",
-      "name": "Every minute",
+      "name": "Every day 08:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -186,7 +187,7 @@
     }
   ],
   "connections": {
-    "Every minute": {
+    "Every day 08:00": {
       "main": [
         [
           {
@@ -263,5 +264,5 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "_comment": "Drains the notifications outbox every minute. dispatch_prepare(50) atomically claims pending rows (claimed_at stamp, 10-min auto-requeue) and returns resolved recipients + rendered Hebrew subject/body; each row is routed by channel to Gmail SMTP or the WhatsApp Graph API, then mark_notification_result() records sent/failed. Send nodes use onError=continueRegularOutput so a single failure is recorded, not fatal. REQUIRES: Postgres credential on the 3 DB nodes; an SMTP credential on Send Email; and (n8n Cloud) real values in the WhatsApp Send node URL/Authorization instead of $env, plus a real From address on Send Email."
+  "_comment": "Drains the notifications outbox once a day (08:00). dispatch_prepare(50) atomically claims pending rows (claimed_at stamp, 10-min auto-requeue) and returns resolved recipients + rendered Hebrew subject/body; each row is routed by channel to Gmail SMTP or the WhatsApp Graph API, then mark_notification_result() records sent/failed. Send nodes use onError=continueRegularOutput so a single failure is recorded, not fatal. REQUIRES: Postgres credential on the 3 DB nodes; an SMTP credential on Send Email; and (n8n Cloud) real values in the WhatsApp Send node URL/Authorization instead of $env, plus a real From address on Send Email."
 }
