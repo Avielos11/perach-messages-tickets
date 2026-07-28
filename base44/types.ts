@@ -23,6 +23,10 @@ export interface Ticket {
   channel: TicketChannel;
   resident_id: string | null;
   resident_name_raw: string | null;
+  caller_name: string | null;          // contact opening the request (שם הפונה)
+  caller_phone: string | null;         // caller's WhatsApp number
+  resident_division: string | null;    // resident's division / חטיבה
+  apartment_raw: string | null;        // apartment name/number as typed
   family_id: string | null;
   relationship: string | null;
   apartment_id: string | null;

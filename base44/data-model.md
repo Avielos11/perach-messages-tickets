@@ -14,6 +14,10 @@ Bind Base44 entities to these Supabase tables and views. Column detail lives in
 | `priority` | int 1–3 | 3 = highest urgency … 1 = lowest (default 1) |
 | `channel` | enum | whatsapp · dashboard · email · phone |
 | `resident_id` / `resident_name_raw` | uuid / text | linked resident, or free text the family typed |
+| `caller_name` | text | the contact opening the request (שם הפונה) |
+| `caller_phone` | text | the caller's WhatsApp number (snapshot; also on `families`) |
+| `resident_division` | text | the resident's division / חטיבה (free text) |
+| `apartment_raw` | text | apartment name or number as typed (free text) |
 | `family_id` | uuid | |
 | `department_id` | uuid | required |
 | `service_id` | uuid | |
