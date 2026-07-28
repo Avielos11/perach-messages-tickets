@@ -151,7 +151,7 @@ begin
   insert into audit_log(actor_id, actor_type, action, entity_type, entity_id, before, after)
   values (
     auth.uid(),
-    case when auth.uid() is null then 'system' else 'staff' end,
+    (case when auth.uid() is null then 'system' else 'staff' end)::sender_type,
     v_action, tg_table_name,
     coalesce((v_after->>'id')::uuid, (v_before->>'id')::uuid),
     v_before, v_after
