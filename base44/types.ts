@@ -17,6 +17,11 @@ export interface TicketStatusRow {
 
 export interface Division { id: string; name_he: string; sort_order: number; active: boolean; }
 
+export interface PerachStaff {
+  id: string; full_name: string; role_title: string | null;
+  phone_e164: string | null; active: boolean; sort_order: number;
+}
+
 export type TicketChannel = 'whatsapp' | 'dashboard' | 'email' | 'phone';
 export type SenderType = 'family' | 'staff' | 'system' | 'ai';
 export type NotificationStatus = 'pending' | 'sent' | 'failed';
@@ -50,7 +55,9 @@ export interface Ticket {
   ai_duplicate_of: string | null;
   sla_hours: number | null;
   sla_due_at: string | null;             // ISO timestamptz
-  assigned_to: string | null;
+  assigned_to: string | null;          // -> profiles (login user); legacy
+  assigned_staff_id: string | null;    // -> perach_staff (the "אחראי" field)
+  whatsapp_reply_message: string | null; // set it => reply added to thread + sent to family on WhatsApp
   created_at: string;
   updated_at: string;
   first_response_at: string | null;
