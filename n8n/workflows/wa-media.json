@@ -126,9 +126,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into attachments(ticket_id, storage_path, mime_type, uploaded_by) values ($1::uuid, $2, $3, 'family');",
+        "query": "insert into attachments(ticket_id, storage_path, mime_type, size_bytes, uploaded_by) values ($1::uuid, $1::text || '/' || $2, nullif($3,''), nullif($4,'')::bigint, 'family');",
         "options": {
-          "queryReplacement": "={{ $('Webhook').item.json.body.ticket_id }},{{ $('Webhook').item.json.body.ticket_id }}/{{ $('Webhook').item.json.body.media_id }},{{ $('Get Media URL').item.json.mime_type }}"
+          "queryReplacement": "={{ $('Webhook').item.json.body.ticket_id }},{{ $('Webhook').item.json.body.media_id }},{{ $('Get Media URL').item.json.mime_type }},{{ $('Get Media URL').item.json.file_size }}"
         }
       },
       "id": "wm-insert",
