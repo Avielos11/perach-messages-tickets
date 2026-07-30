@@ -126,9 +126,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "insert into attachments(ticket_id, storage_path, mime_type, size_bytes, uploaded_by) values ($1::uuid, $1::text || '/' || $2, nullif($3,''), nullif($4,'')::bigint, 'family');",
+        "query": "insert into attachments(ticket_id, storage_path, mime_type, size_bytes, uploaded_by, url) values ($1::uuid, $1::text || '/' || $2, nullif($3,''), nullif($4,'')::bigint, 'family', 'https://prtuelodedeghyxgqkvr.supabase.co/storage/v1' || $5);",
         "options": {
-          "queryReplacement": "={{ $('Webhook').item.json.body.ticket_id }},{{ $('Webhook').item.json.body.media_id }},{{ $('Get Media URL').item.json.mime_type }},{{ $('Get Media URL').item.json.file_size }}"
+          "queryReplacement": "={{ $('Webhook').item.json.body.ticket_id }},{{ $('Webhook').item.json.body.media_id }},{{ $('Get Media URL').item.json.mime_type }},{{ $('Get Media URL').item.json.file_size }},{{ $('Sign URL').item.json.signedURL }}"
         }
       },
       "id": "wm-insert",
@@ -136,7 +136,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        1220,
+        1320,
         300
       ],
       "credentials": {
@@ -145,6 +145,41 @@
           "name": "Supabase service_role"
         }
       }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://prtuelodedeghyxgqkvr.supabase.co/storage/v1/object/sign/ticket-attachments/{{ $('Webhook').item.json.body.ticket_id }}/{{ $('Webhook').item.json.body.media_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"expiresIn\": 315360000}",
+        "options": {}
+      },
+      "id": "wm-sign",
+      "name": "Sign URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ]
     }
   ],
   "connections": {
@@ -193,6 +228,17 @@
       ]
     },
     "Upload to Storage": {
+      "main": [
+        [
+          {
+            "node": "Sign URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign URL": {
       "main": [
         [
           {
