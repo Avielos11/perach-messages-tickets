@@ -81,10 +81,27 @@ message from `docs/03-whatsapp-flow.md` with no separate n8n workflow. The daily
 - Retries: 3× exponential backoff on 429/5xx from WhatsApp/OpenAI.
 - Every workflow is **idempotent**: safe to re-run on the same payload.
 
+## 6. `wa-media`
+Triggered by the DB (`0019`, `pg_net`) when a ticket is created with an
+`attachment_media_id`. Steps: Graph API media URL → download the binary (Bearer
+token) → upload to the private `ticket-attachments` Storage bucket at
+`ticket_id/media_id` → create a long-lived **signed URL** → insert an
+`attachments` row with that `url`. Base44 renders `attachments.url` as an
+external image. **Built:** `n8n/workflows/wa-media.json`.
+
+## Real-time dispatch
+Two `pg_net` DB triggers make delivery real-time without polling: a notification
+insert pings `notify-dispatch` (`0009`), and a ticket insert with media pings
+`wa-media` (`0019`). Webhook URLs are stored in `settings`.
+
+---
+
 Export each workflow to `n8n/workflows/*.json` and commit. Built and committed:
-`wa-verify.json`, `wa-inbound.json` (full state machine → `create_ticket_from_draft`),
-`notify-dispatch.json`, and `sla-sweep.json`. On n8n Cloud, replace `$env.*`
-references in the WhatsApp/SMTP nodes with real values (Cloud can't set env vars),
-and set Postgres credentials on the DB nodes. `notify-dispatch`/`sla-sweep` run
-daily at 08:00 to fit the trial execution quota — increase the frequency once off
-the trial.
+`wa-verify.json`, `wa-inbound.json`, `notify-dispatch.json`, `sla-sweep.json`, and
+`wa-media.json`. On n8n Cloud, replace `$env.*` with real values (Cloud can't set
+env vars), set Postgres credentials on the DB nodes, and use a Header-Auth
+credential for the WhatsApp token. `notify-dispatch`/`sla-sweep` run daily at 08:00
+to fit the trial quota (real-time still fires via the webhooks) — increase once off
+the trial. Note: `wa-verify` (GET) and `wa-inbound` (POST) share path `wa`; this n8n
+instance routes by path only, so keep `wa-inbound` active and enable `wa-verify`
+only for Meta (re)verification.

@@ -19,7 +19,13 @@ buttons) so families tap instead of type — critical for accessibility.
 | `relationship` | Buttons: Parent / Sibling / Guardian / Other | button / text | `relationship` | `priority` |
 | `priority` | Interactive list of 3 (3 = highest … 1 = lowest) | row id | `priority` | `description` |
 | `description` | "Describe the request in a few words" | free text | `description` | `attachment` |
-| `attachment` | "Attach a photo/document, or tap Skip" | media / `skip` | `attachment_media_id` | `ai_process` |
+| `attachment` | "Attach a photo/document, or tap Skip" | media / `skip` | `attachment_media_id` | `confirm_summary` |
+
+> An attached image's `media_id` is stored on the draft, then on the ticket. On
+> ticket creation the DB pings the `wa-media` workflow (`0019`), which downloads
+> the image, stores it in the private `ticket-attachments` bucket, and writes an
+> `attachments` row with a signed `url` for the dashboard. (`ai_process` is not
+> wired yet — the flow goes straight to `confirm_summary`.)
 | `ai_process` | (no user msg) run AI, then show summary | — | `ai_*` | `confirm_summary` |
 | `confirm_summary` | Summary card + buttons: Confirm / Edit / Cancel | button | — | create / `description` / cancelled |
 

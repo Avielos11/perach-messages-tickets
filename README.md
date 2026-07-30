@@ -23,19 +23,23 @@ IPv6-only.
 
 | Area | Status |
 |---|---|
-| **Database** | Migrations `0001`–`0008` applied to the live project and verified by pgTAP (`supabase/tests/`, 36 assertions green). |
-| **wa-inbound** | Full conversation state machine → creates tickets via `create_ticket_from_draft()`. Verified end-to-end with a real WhatsApp ticket. |
-| **wa-verify** | Meta webhook GET handshake — built. |
-| **notify-dispatch** | Drains the outbox (staff email + family WhatsApp) via `dispatch_prepare()` — built; runs daily 08:00. |
-| **sla-sweep** | Calls `mark_overdue_tickets()` — built; runs daily 08:00. |
-| **Base44 dashboard** | Spec + build prompts in `base44/`; built in Base44 against Supabase. |
-| **Remaining** | Register WhatsApp message templates in Meta; attach OpenAI enrichment to `wa-inbound`; move off the n8n Cloud trial (then raise the workflow frequency); a permanent WhatsApp token. |
+| **Database** | Migrations `0001`–`0020` applied to the live project; pgTAP suite green (`supabase/tests/`, 36 assertions). |
+| **wa-inbound** | Full conversation → ticket (incl. caller, division/apartment lists, image). Verified live end-to-end. |
+| **wa-verify** | Meta webhook GET handshake. ⚠️ shares path `wa` with wa-inbound — see the path-conflict note under n8n. |
+| **notify-dispatch** | Drains the outbox (staff email + family WhatsApp) via `dispatch_prepare()`; **real-time** via a DB webhook (`0009`), daily 08:00 as a safety net. |
+| **sla-sweep** | Calls `mark_overdue_tickets()`, daily 08:00. |
+| **wa-media** | Downloads a WhatsApp image → private Storage bucket → signed URL on the `attachments` row. Working end-to-end. |
+| **Base44 dashboard** | Live against Supabase (reads/writes via the **service_role**). Status, assignee (from `perach_staff`), staff→family WhatsApp reply, and attachment images all working. |
+| **Remaining** | Register proactive WhatsApp templates in Meta; attach OpenAI enrichment; permanent WhatsApp System-User token; move off the n8n Cloud trial. |
 
-Two production-blocking bugs were found and fixed during bring-up (both in
-`audit_row()`, `0002`) and are now covered by tests: a missing `::sender_type`
-cast (blocked all inserts on audited tables) and a `new.status` reference on
-tables without a `status` column (blocked all updates on profiles/residents/
-attachments).
+Several production-blocking bugs were found and fixed during bring-up and are
+covered by tests — e.g. two in `audit_row()` (`0002`): a missing `::sender_type`
+cast and a `new.status` reference on tables without a `status` column.
+
+> **Security note:** Base44 currently writes via the **service_role** (bypasses
+> RLS, no `auth.uid()`), so the status guard was relaxed to trust that role
+> (`0015`) and audit rows log `system`. For proper per-user attribution, switch
+> Base44 to Supabase Auth so writes carry the user's JWT.
 
 ---
 
@@ -73,11 +77,15 @@ supabase/migrations/  0001 schema · 0002 functions/triggers · 0003 RLS ·
                       0006 notification dispatch · 0007 priority (3 levels) ·
                       0008 caller/location fields · 0009 real-time dispatch webhook ·
                       0010 status reference table · 0011 default SLA 14 days ·
-                      0012 divisions + apartments
+                      0012 divisions + apartments · 0013 perach_staff ·
+                      0014 reference-table RLS · 0015 whatsapp reply + guard relax ·
+                      0016 assignee (perach_staff) + reply in thread ·
+                      0017 reply "תשובה:" prefix · 0018 combined status+reply msg ·
+                      0019 attachment media pipeline · 0020 attachment url
 supabase/seed.sql     Departments, services, settings, storage bucket
 supabase/tests/       pgTAP database tests (run ./scripts/run-pgtap.sh)
-n8n/workflows/        wa-verify · wa-inbound · notify-dispatch · sla-sweep
-n8n/wa-inbound.state-machine.js   The wa-inbound State Machine node's code (for pasting)
+n8n/workflows/        wa-verify · wa-inbound · notify-dispatch · sla-sweep · wa-media
+n8n/wa-inbound.*.js/.sql   Paste-ready code for the wa-inbound State Machine / Load Menus / Build Confirmation nodes
 base44/               Dashboard spec: README, data-model, screens, types.ts, build-prompts
 scripts/run-pgtap.sh  Test runner
 .env.example          All required secrets (copy to .env, never commit)
@@ -88,8 +96,8 @@ scripts/run-pgtap.sh  Test runner
 ## Database
 
 ### Apply migrations
-Everything through `0008` is already applied to the live project. To (re)apply
-elsewhere or after a reset, run `0001` → … → `0008` then `seed.sql`, in order.
+Everything through `0020` is already applied to the live project. To (re)apply
+elsewhere or after a reset, run `0001` → … → `0020` then `seed.sql`, in order.
 
 **Supabase CLI:**
 ```bash
@@ -122,12 +130,20 @@ select relrowsecurity from pg_class where relname='tickets';  -- t
 ### Key DB objects
 - `next_ticket_number()` — atomic `KP-YYYY-NNNNNN`, resets per year (`0002`).
 - `create_ticket_from_draft(jsonb, uuid)` — atomic ticket + notification queue,
-  called by wa-inbound at confirm (`0005`, extended in `0007`/`0008`).
+  called by wa-inbound at confirm (`0005`, extended through `0019`: caller,
+  division/apartment, `attachment_media_id`).
 - `dispatch_prepare(int)` / `mark_notification_result(...)` — notification outbox
   (`0006`).
-- `mark_overdue_tickets()` — SLA sweep (`0002`).
-- `queue_family_status_notification` trigger — auto-queues a family WhatsApp
-  update on staff status change (`0006`, the "staff-status-hook").
+- `mark_overdue_tickets()` — SLA sweep; escalates without changing status
+  (`0010`; "overdue" is derived, not a status).
+- `queue_family_update` trigger — one combined family WhatsApp message on staff
+  status change and/or a `whatsapp_reply_message` reply, prefixed `תשובה:`
+  (`0018`); replies also land in the `messages` thread.
+- **Real-time hooks** (`pg_net`): notification insert → pings `notify-dispatch`
+  (`0009`); ticket insert with an image → pings `wa-media` (`0019`). URLs live in
+  `settings`.
+- Reference lists fetchable via PostgREST: `ticket_statuses`, `divisions`,
+  `apartments`, `departments`, `services`, `perach_staff`.
 
 ---
 
@@ -144,21 +160,42 @@ and credential IDs never travel in the export:
    nodes so a token refresh is a one-place edit. WhatsApp test tokens expire in
    ~24h; use a **System User** token for stability.
 3. **SMTP credential** + a real From address on `notify-dispatch`'s Send Email.
-4. **Publish** each workflow. `wa-verify` (GET) and `wa-inbound` (POST) share path
-   `wa` and coexist.
+4. **`wa-media`**: the same WhatsApp Header-Auth credential on Get Media URL /
+   Download Media; the **service_role key** in the Authorization+apikey headers of
+   Upload to Storage and Sign URL; a Postgres credential on Insert Attachment.
+5. **Publish** each workflow.
 
-`notify-dispatch` and `sla-sweep` are set to **daily at 08:00** to fit the n8n
-Cloud trial quota — raise the frequency once off the trial.
+The five workflows:
+- **wa-verify** — Meta GET verification handshake.
+- **wa-inbound** — conversation state machine → `create_ticket_from_draft()`.
+- **notify-dispatch** — outbox → Gmail/WhatsApp; triggered **real-time** by the DB
+  webhook (`0009`) plus a daily 08:00 safety net.
+- **sla-sweep** — `mark_overdue_tickets()`, daily 08:00.
+- **wa-media** — WhatsApp image → Storage → signed URL on the attachment; triggered
+  real-time by the DB (`0019`).
+
+`notify-dispatch`/`sla-sweep` run **daily at 08:00** to fit the n8n Cloud trial
+quota (real-time dispatch still fires via the webhook) — raise the schedule once
+off the trial.
+
+> **Path conflict:** `wa-verify` (GET) and `wa-inbound` (POST) both use path `wa`.
+> This n8n instance routes by path only, so only one can own it. Keep `wa-inbound`
+> active; activate `wa-verify` only when Meta needs to (re)verify the callback.
+> If a webhook stops receiving, toggle the workflow off/on to re-register it.
 
 > The whole wa-inbound conversation lives in the single **State Machine** Code
 > node. To change the flow, replace just that node's code with
 > [`n8n/wa-inbound.state-machine.js`](n8n/wa-inbound.state-machine.js) — no
-> re-import, so credentials survive.
+> re-import, so credentials survive. n8n Cloud can't use `$env`; put real values in
+> the nodes/credentials. n8n also treats each `{{ }}` in a Postgres Query-Parameter
+> field as a separate parameter — build compound values (paths) in SQL, not the field.
 
 ### Conversation flow
-welcome → **caller name** → department → service → resident → **division (חטיבה)**
-→ **apartment** → relationship → priority → description → attachment → confirm →
-ticket. Idempotent on `wa_sessions.last_wa_message_id`.
+welcome → **caller name** (+phone) → department → service → resident →
+**division list (חטיבה)** → **apartment list** → relationship → priority →
+description → **image** → confirm → ticket. Idempotent on
+`wa_sessions.last_wa_message_id`. An attached image is downloaded and stored by
+`wa-media`; expected handling time is shown to the family in **days**.
 
 ---
 
@@ -198,18 +235,29 @@ escalates to a manager.
 division. Fetch via `GET /rest/v1/divisions` and
 `/rest/v1/apartments?division_id=eq.{id}`.
 
+**Assignee ("אחראי")** — `tickets.assigned_staff_id` → `perach_staff` (עובדי פרח),
+a fetchable staff list (`0013`/`0016`). (`assigned_to` → `profiles` is legacy.)
+
+**Staff → family reply** — set `tickets.whatsapp_reply_message`; the DB adds it to
+the `messages` thread and sends the family a WhatsApp message prefixed `תשובה:`.
+If the status changed in the same save, it's **one combined message** (`0018`).
+
+**Attachments** — a family image is stored in the private `ticket-attachments`
+bucket at `ticket_id/media_id`; the `attachments` row carries a long-lived signed
+`url` that Base44 renders as an external `<img>`.
+
 **Security** — RLS default-deny on every table · append-only audit log · private
-attachment bucket with signed URLs · service-role confined to n8n · anon key +
-per-user JWT for Base44 · no PII in URLs · role matrix in
-[`docs/01-architecture.md`](docs/01-architecture.md).
+attachment bucket with signed URLs · anon key + JWT model for Base44 (currently
+service_role — see the security note in *Current status*) · no PII in URLs · role
+matrix in [`docs/01-architecture.md`](docs/01-architecture.md).
 
 ---
 
 ## Credentials (`.env`, gitignored — never commit)
 - Supabase **DB password** / `SUPABASE_DB_URL` — migrations & n8n DB nodes.
 - `SUPABASE_ANON_KEY` — Base44 (browser-safe with RLS).
-- `SUPABASE_SERVICE_ROLE_KEY` — n8n only (bypasses RLS); not needed for the
-  current Postgres-connection workflows.
+- `SUPABASE_SERVICE_ROLE_KEY` — n8n `wa-media` (Storage upload + URL signing) and
+  Base44 writes. Bypasses RLS — keep server-side, never in a browser.
 - WhatsApp `WHATSAPP_PHONE_NUMBER_ID` / token / verify token; OpenAI key; Gmail
   SMTP user + app password.
 

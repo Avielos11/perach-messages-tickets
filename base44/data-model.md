@@ -82,6 +82,11 @@ single source of truth, so no hard-coding:
 | `services` | `GET /rest/v1/services?department_id=eq.{id}` | services for a department |
 | `divisions` | `GET /rest/v1/divisions?order=sort_order` | division dropdown |
 | `apartments` | `GET /rest/v1/apartments?division_id=eq.{id}&order=name` | apartments in a division |
+| `perach_staff` | `GET /rest/v1/perach_staff?order=sort_order` | "אחראי" (assignee) dropdown → write `tickets.assigned_staff_id` |
+
+**Attachments:** read `attachments` for the ticket; each row's **`url`** is a ready
+long-lived signed URL — render it as an external `<img src>` (for `image/*`
+`mime_type`) and open-link `href`, not an internal app route.
 
 ## Enum reference
 
