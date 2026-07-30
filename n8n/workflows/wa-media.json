@@ -1,0 +1,211 @@
+{
+  "name": "wa-media",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wa-media",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wm-webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "webhookId": "wa-media"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "OK",
+        "options": {}
+      },
+      "id": "wm-respond",
+      "name": "Respond 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        420,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v20.0/{{ $json.body.media_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "wm-geturl",
+      "name": "Get Media URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        620,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "WHATSAPP_GRAPH_TOKEN",
+          "name": "WhatsApp Graph Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "wm-download",
+      "name": "Download Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "WHATSAPP_GRAPH_TOKEN",
+          "name": "WhatsApp Graph Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://prtuelodedeghyxgqkvr.supabase.co/storage/v1/object/ticket-attachments/{{ $('Webhook').item.json.body.ticket_id }}/{{ $('Webhook').item.json.body.media_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer YOUR_SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SERVICE_ROLE_KEY"
+            },
+            {
+              "name": "x-upsert",
+              "value": "true"
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $('Get Media URL').item.json.mime_type }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "wm-upload",
+      "name": "Upload to Storage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into attachments(ticket_id, storage_path, mime_type, uploaded_by) values ($1::uuid, $2, $3, 'family');",
+        "options": {
+          "queryReplacement": "={{ $('Webhook').item.json.body.ticket_id }},{{ $('Webhook').item.json.body.ticket_id }}/{{ $('Webhook').item.json.body.media_id }},{{ $('Get Media URL').item.json.mime_type }}"
+        }
+      },
+      "id": "wm-insert",
+      "name": "Insert Attachment",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1220,
+        300
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "SUPABASE_SERVICE_ROLE",
+          "name": "Supabase service_role"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Respond 200",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 200": {
+      "main": [
+        [
+          {
+            "node": "Get Media URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Media URL": {
+      "main": [
+        [
+          {
+            "node": "Download Media",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Media": {
+      "main": [
+        [
+          {
+            "node": "Upload to Storage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload to Storage": {
+      "main": [
+        [
+          {
+            "node": "Insert Attachment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "_comment": "Downloads a WhatsApp image and stores it. Triggered by the DB (migration 0019) which POSTs {ticket_id, media_id} on ticket creation. Steps: Graph API media URL -> download binary (Bearer token) -> upload to the private ticket-attachments Storage bucket at ticket_id/media_id -> insert an attachments row. WIRING: Header Auth credential 'WhatsApp Graph Token' on Get Media URL + Download Media; a Postgres credential on Insert Attachment; and in Upload to Storage replace YOUR_SUPABASE_SERVICE_ROLE_KEY (both headers) with the Supabase service_role key. Publish so the /webhook/wa-media POST is live. Binary handling is untested — verify via Executions."
+}
